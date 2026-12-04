@@ -11,12 +11,11 @@
    ---------------------------------------------------------------------
    ILK KURULUM: 1) Asagidaki API_KEY satirina kendi anahtarini yapistir.
                 2) TFT_eSPI icindeki User_Setup.h'yi proje dosyasiyla degistir.
-   KUTUPHANELER: TFT_eSPI, XPT2046_Touchscreen, ArduinoJson v7
+   KUTUPHANELER: TFT_eSPI, ArduinoJson v7
    KART: "ESP32 Dev Module"
    ===================================================================== */
 
 #include <TFT_eSPI.h>
-#include <XPT2046_Touchscreen.h>
 #include <SPI.h>
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
@@ -136,10 +135,54 @@ static const int   HTTP_TIMEOUT_MS = 30000;
 //  NESNELER
 // =====================================================================
 TFT_eSPI tft = TFT_eSPI();
-SPIClass touchSPI(VSPI);
-// Polling mode (no IRQ pin): with the IRQ pin the library only reads the chip after a GPIO36
-// falling-edge interrupt, which never fires on some CYD ST7789 boards / ESP32 core 3.x.
-XPT2046_Touchscreen ts(XPT2046_CS);
+// XPT2046 touch controller read with software ("bit-bang") SPI on its own pins (CLK25 MOSI32
+// MISO39 CS33). No SPI peripheral and no IRQ pin are used, so it cannot clash with the display
+// (HSPI) and does not depend on ESP32 core / library SPI quirks. Recommended by the CYD docs.
+struct TS_Point { int x, y, z; };
+class XptTouch {
+ public:
+  void begin() {
+    pinMode(XPT2046_CS, OUTPUT);   digitalWrite(XPT2046_CS, HIGH);
+    pinMode(XPT2046_CLK, OUTPUT);  digitalWrite(XPT2046_CLK, LOW);
+    pinMode(XPT2046_MOSI, OUTPUT); digitalWrite(XPT2046_MOSI, LOW);
+    pinMode(XPT2046_MISO, INPUT);
+  }
+  bool touched() { update(); return p.z >= 300; }
+  TS_Point getPoint() { if (millis() - last > 4) update(); return p; }
+ private:
+  TS_Point p = {0, 0, 0};
+  unsigned long last = 0;
+  // one 24-clock conversion: 8 command bits out, then 16 bits in (null bit, 12 data bits, 3 zeros)
+  uint16_t convert(uint8_t cmd) {
+    for (int i = 7; i >= 0; i--) {
+      digitalWrite(XPT2046_MOSI, (cmd >> i) & 1);
+      delayMicroseconds(1); digitalWrite(XPT2046_CLK, HIGH);
+      delayMicroseconds(1); digitalWrite(XPT2046_CLK, LOW);
+    }
+    uint16_t v = 0;
+    for (int i = 0; i < 16; i++) {
+      delayMicroseconds(1); digitalWrite(XPT2046_CLK, HIGH);
+      v = (v << 1) | (digitalRead(XPT2046_MISO) ? 1 : 0);
+      delayMicroseconds(1); digitalWrite(XPT2046_CLK, LOW);
+    }
+    return (v >> 3) & 0x0FFF;
+  }
+  static int med3(int a, int b, int c) { return max(min(a, b), min(max(a, b), c)); }
+  void update() {
+    last = millis();
+    digitalWrite(XPT2046_CS, LOW);
+    int z1 = convert(0xB1), z2 = convert(0xC1);
+    int z = z1 + 4095 - z2;
+    if (z < 300) { digitalWrite(XPT2046_CS, HIGH); p.x = p.y = 0; p.z = (z < 0) ? 0 : z; return; }
+    convert(0x91);   // first X after Z is noisy
+    int x[3], y[3];
+    for (int i = 0; i < 3; i++) { x[i] = convert(0x91); y[i] = convert(0xD1); }
+    convert(0x90);   // power down
+    digitalWrite(XPT2046_CS, HIGH);
+    p.x = med3(x[0], x[1], x[2]); p.y = med3(y[0], y[1], y[2]); p.z = z;
+  }
+};
+XptTouch ts;
 Preferences prefs;
 
 // =====================================================================
@@ -422,7 +465,17 @@ void drawCross(int cx, int cy, uint16_t col) {
 
 bool sampleRawTouch(int& rx, int& ry) {      // wait for a touch, average it, wait for release
   while (ts.touched()) delay(10);
-  while (!ts.touched()) delay(10);
+  unsigned long lastDbg = 0;
+  while (!ts.touched()) {
+    delay(10);
+    if (millis() - lastDbg > 400) {            // live raw readout: if it never changes, touch hardware/pins are off
+      lastDbg = millis();
+      TS_Point d = ts.getPoint();
+      tft.setTextDatum(BC_DATUM); tft.setTextColor(C_DIM, C_BG);
+      tft.fillRect(0, SCR_H - 18, SCR_W, 18, C_BG);
+      tft.drawString("raw z=" + String(d.z), SCR_W / 2, SCR_H - 2, 2);
+    }
+  }
   long sx = 0, sy = 0; int n = 0;
   unsigned long t0 = millis();
   while (ts.touched() && millis() - t0 < 700) {
@@ -1245,9 +1298,7 @@ void setup() {
   brightness = constrain(brightness, 25, 255);
 
   applyBrightness();
-  touchSPI.begin(XPT2046_CLK, XPT2046_MISO, XPT2046_MOSI, XPT2046_CS);
-  ts.begin(touchSPI);
-  ts.setRotation(0);   // raw coordinates; orientation is handled by calibration
+  ts.begin();   // raw coordinates; orientation is handled by calibration
   if (prefs.getBool("tcal", false)) {
     tcSwap = prefs.getBool("tcs", true); tcL = prefs.getInt("tcl", tcL); tcR = prefs.getInt("tcr", tcR);
     tcT = prefs.getInt("tct", tcT); tcB = prefs.getInt("tcb", tcB);

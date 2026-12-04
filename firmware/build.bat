@@ -28,7 +28,7 @@ if not exist "CYD-AI-Chat-ST7789\secrets.h" (
 rem ---- 3. core + libraries ----
 call "%CLI%" core update-index || goto :fail
 call "%CLI%" core install esp32:esp32 || goto :fail
-call "%CLI%" lib install TFT_eSPI XPT2046_Touchscreen "ArduinoJson@7.4.2" NTPClient || goto :fail
+call "%CLI%" lib install TFT_eSPI "ArduinoJson@7.4.2" NTPClient || goto :fail
 
 rem ---- 4. build (TFT_eSPI configured by flags: ST7789, CYD pins) ----
 set FLAGS=-DUSER_SETUP_LOADED=1 -DST7789_DRIVER=1 -DTFT_WIDTH=240 -DTFT_HEIGHT=320 -DTFT_RGB_ORDER=TFT_BGR -DTFT_INVERSION_ON=1 -DTFT_MISO=12 -DTFT_MOSI=13 -DTFT_SCLK=14 -DTFT_CS=15 -DTFT_DC=2 -DTFT_RST=-1 -DTFT_BL=21 -DTFT_BACKLIGHT_ON=HIGH -DLOAD_GLCD=1 -DLOAD_FONT2=1 -DLOAD_FONT4=1 -DLOAD_FONT6=1 -DLOAD_FONT7=1 -DLOAD_FONT8=1 -DLOAD_GFXFF=1 -DSMOOTH_FONT=1 -DSPI_FREQUENCY=55000000 -DSPI_READ_FREQUENCY=20000000 -DUSE_HSPI_PORT=1
