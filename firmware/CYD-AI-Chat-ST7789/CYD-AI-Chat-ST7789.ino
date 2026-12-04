@@ -67,12 +67,15 @@ const int PERSONA_COUNT = sizeof(PERSONAS) / sizeof(PERSONAS[0]);
 //  DILLER  - AI bu dilde cevap verir
 // =====================================================================
 struct Lang { const char* name; const char* directive; };
-// Index 0 = English (default). Index 1 (Vietnamese) also switches the UI to Vietnamese.
+// Index 0 = Auto (default): UI in English, AI answers in the language the user writes in.
+// Index 1 = Vietnamese UI (AI also follows the user's language, Vietnamese if unclear).
+// Others force the AI's reply language.
 Lang LANGS[] = {
-  { "English",    "Always respond ONLY in English, regardless of the user's language." },
-  { "Tieng Viet", "Always respond ONLY in Vietnamese, regardless of the user's language." },
+  { "Auto",       "Always reply in the same language as the user's latest message. If it is unclear, reply in English." },
+  { "Tieng Viet", "Always reply in the same language as the user's latest message. If it is unclear, reply in Vietnamese." },
   { "Turkce",     "Always respond ONLY in Turkish, regardless of the user's language." },
-  { "Russian", "Always respond ONLY in Russian using Cyrillic script, regardless of the user's language." },
+  { "Russian",    "Always respond ONLY in Russian using Cyrillic script, regardless of the user's language." },
+  { "English",    "Always respond ONLY in English, regardless of the user's language." },
 };
 const int LANG_COUNT = sizeof(LANGS) / sizeof(LANGS[0]);
 
@@ -197,7 +200,7 @@ const int QUICK_Y       = SCR_H - CHAT_INPUT_H - QUICK_H;
 const int CHAT_AREA_Y   = CHAT_HEADER_H;
 const int CHAT_AREA_H   = SCR_H - CHAT_HEADER_H - CHAT_INPUT_H - QUICK_H;
 
-int selLang = 0;   // 0 English (default), 1 Vietnamese, 2 Turkish, 3 Russian
+int selLang = 0;   // 0 Auto (default), 1 Vietnamese UI, 2 Turkish, 3 Russian, 4 English
 // UI text: English by default, Vietnamese when selLang == 1
 static inline String tr(const char* en, const char* vi) { return String(selLang == 1 ? vi : en); }
 
@@ -252,7 +255,7 @@ String dateStr() {
 }
 
 String greetingMsg() {
-  if (selLang == 0) return "Hello! How can I help you today?";
+  if (selLang == 0 || selLang == 4) return "Hello! How can I help you today?";
   if (selLang == 1) return "Xin ch\u00E0o! T\u00F4i c\u00F3 th\u1EC3 gi\u00FAp g\u00EC cho b\u1EA1n?";
   if (selLang == 3) return "\u041F\u0440\u0438\u0432\u0435\u0442! \u0427\u0435\u043C \u043C\u043E\u0433\u0443 \u043F\u043E\u043C\u043E\u0447\u044C?";
   return "Merhaba! Sana nasil yardimci olabilirim?";
