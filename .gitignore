@@ -3,3 +3,4 @@ firmware/build/
 firmware/*.bin
 firmware/*/build/
 firmware/out/
+firmware/tools/
