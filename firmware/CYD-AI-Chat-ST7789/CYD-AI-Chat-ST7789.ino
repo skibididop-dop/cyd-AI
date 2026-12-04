@@ -29,6 +29,7 @@
 
 #define APP_VERSION "v2.0"
 
+
 // =====================================================================
 //  >>>>>  BURAYA KENDI OPENROUTER ANAHTARINI YAZ  <<<<<
 // =====================================================================
@@ -54,11 +55,11 @@ const int MODEL_COUNT = sizeof(MODELS) / sizeof(MODELS[0]);
 // =====================================================================
 struct Persona { const char* name; const char* prompt; };
 Persona PERSONAS[] = {
-  { "Genel",    "You are a helpful assistant. Answer clearly, correctly and concisely." },
-  { "Kisa&Net", "Answer very briefly and directly. No unnecessary explanation." },
-  { "Ogretmen", "Explain patiently and clearly like a teacher, with simple examples." },
-  { "Kodcu",    "You are a software assistant. Give short code examples and technical explanations." },
-  { "Arkadas",  "Talk like a warm, witty and friendly chat buddy." },
+  { "General",  "You are a helpful assistant. Answer clearly, correctly and concisely." },
+  { "Brief", "Answer very briefly and directly. No unnecessary explanation." },
+  { "Teacher", "Explain patiently and clearly like a teacher, with simple examples." },
+  { "Coder",    "You are a software assistant. Give short code examples and technical explanations." },
+  { "Buddy",    "Talk like a warm, witty and friendly chat buddy." },
 };
 const int PERSONA_COUNT = sizeof(PERSONAS) / sizeof(PERSONAS[0]);
 
@@ -66,9 +67,11 @@ const int PERSONA_COUNT = sizeof(PERSONAS) / sizeof(PERSONAS[0]);
 //  DILLER  - AI bu dilde cevap verir
 // =====================================================================
 struct Lang { const char* name; const char* directive; };
+// Index 0 = English (default). Index 1 (Vietnamese) also switches the UI to Vietnamese.
 Lang LANGS[] = {
-  { "Turkce",  "Always respond ONLY in Turkish, regardless of the user's language." },
-  { "English", "Always respond ONLY in English, regardless of the user's language." },
+  { "English",    "Always respond ONLY in English, regardless of the user's language." },
+  { "Tieng Viet", "Always respond ONLY in Vietnamese, regardless of the user's language." },
+  { "Turkce",     "Always respond ONLY in Turkish, regardless of the user's language." },
   { "Russian", "Always respond ONLY in Russian using Cyrillic script, regardless of the user's language." },
 };
 const int LANG_COUNT = sizeof(LANGS) / sizeof(LANGS[0]);
@@ -145,6 +148,7 @@ enum KbTarget { KT_WIFI_PASS, KT_CHAT };
 KbTarget kbTarget = KT_CHAT;
 enum KbLayer { L_LOWER, L_UPPER, L_SYM, L_TR };
 KbLayer kbLayer = L_LOWER;
+bool viUpper = false;   // Vietnamese layer: upper/lower case
 
 // =====================================================================
 //  GLOBAL VERILER
@@ -154,7 +158,6 @@ String wifiSSID  = "";
 String wifiPass  = "";
 int    selModel  = 0;
 int    selPersona = 0;
-int    selLang   = 0;
 int    brightness = 210;     // 25..255
 String lastUsed  = "";
 
@@ -194,14 +197,25 @@ const int QUICK_Y       = SCR_H - CHAT_INPUT_H - QUICK_H;
 const int CHAT_AREA_Y   = CHAT_HEADER_H;
 const int CHAT_AREA_H   = SCR_H - CHAT_HEADER_H - CHAT_INPUT_H - QUICK_H;
 
-// Hizli komutlar (etiket + hazir prompt; prompt gercek Turkce UTF-8)
-const char* QUICK_LBL[4] = { "Cevir", "Ozetle", "Duzelt", "Kisalt" };
-const char* QUICK_PRE[4] = {
-  "\u015Eunu \u0130ngilizce'ye \u00E7evir: ",
-  "\u015Eunu k\u0131saca \u00F6zetle: ",
-  "\u015Eu metnin yaz\u0131m ve dil bilgisi hatalar\u0131n\u0131 d\u00FCzelt: ",
-  "\u015Eunu daha k\u0131sa ve \u00F6z bi\u00E7imde yeniden yaz: "
-};
+int selLang = 0;   // 0 English (default), 1 Vietnamese, 2 Turkish, 3 Russian
+// UI text: English by default, Vietnamese when selLang == 1
+static inline String tr(const char* en, const char* vi) { return String(selLang == 1 ? vi : en); }
+
+// Quick commands (label + ready prompt)
+String quickLbl(int i) {
+  static const char* en[4] = { "Translate", "Summary", "Fix", "Shorten" };
+  static const char* vi[4] = { "Dich", "Tom tat", "Sua loi", "Rut gon" };
+  return (selLang == 1) ? vi[i] : en[i];
+}
+String quickPre(int i) {
+  static const char* en[4] = { "Translate this to English: ", "Summarize this briefly: ",
+    "Fix the spelling and grammar of this text: ", "Rewrite this shorter and more concise: " };
+  static const char* vi[4] = { "D\u1ECBch \u0111o\u1EA1n n\u00E0y sang ti\u1EBFng Anh: ",
+    "T\u00F3m t\u1EAFt ng\u1EAFn g\u1ECDn \u0111o\u1EA1n n\u00E0y: ",
+    "S\u1EEDa l\u1ED7i ch\u00EDnh t\u1EA3 v\u00E0 ng\u1EEF ph\u00E1p c\u1EE7a \u0111o\u1EA1n n\u00E0y: ",
+    "Vi\u1EBFt l\u1EA1i \u0111o\u1EA1n n\u00E0y ng\u1EAFn g\u1ECDn h\u01A1n: " };
+  return (selLang == 1) ? vi[i] : en[i];
+}
 
 // =====================================================================
 //  RGB LED + PARLAKLIK
@@ -216,11 +230,13 @@ void applyBrightness() { analogWrite(TFT_BL, brightness); }
 // =====================================================================
 //  SAAT / TARIH (NTP, Turkiye UTC+3)
 // =====================================================================
-const char* TR_MON[12] = {"Oca","Sub","Mar","Nis","May","Haz","Tem","Agu","Eyl","Eki","Kas","Ara"};
-const char* TR_DOW[7]  = {"Paz","Pzt","Sal","Car","Per","Cum","Cmt"};  // tm_wday: 0=Pazar
+const char* EN_MON[12] = {"Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"};
+const char* EN_DOW[7]  = {"Sun","Mon","Tue","Wed","Thu","Fri","Sat"};
+const char* VI_DOW[7]  = {"CN","T2","T3","T4","T5","T6","T7"};
 unsigned long lastClock = 0;
 
-void syncTime() { configTime(10800, 0, "pool.ntp.org", "time.google.com"); }  // +3 saat, yaz saati yok
+// UTC+7 for Vietnamese, UTC+3 otherwise (previous behaviour)
+void syncTime() { configTime((selLang == 1 ? 7 : 3) * 3600, 0, "pool.ntp.org", "time.google.com"); }
 
 String clockStr() {
   struct tm ti;
@@ -231,12 +247,14 @@ String clockStr() {
 String dateStr() {
   struct tm ti;
   if (!getLocalTime(&ti, 50)) return "";
-  return String(TR_DOW[ti.tm_wday]) + " " + String(ti.tm_mday) + " " + String(TR_MON[ti.tm_mon]);
+  if (selLang == 1) return String(VI_DOW[ti.tm_wday]) + " " + String(ti.tm_mday) + "/" + String(ti.tm_mon + 1);
+  return String(EN_DOW[ti.tm_wday]) + " " + String(ti.tm_mday) + " " + String(EN_MON[ti.tm_mon]);
 }
 
 String greetingMsg() {
-  if (selLang == 1) return "Hello! How can I help you today?";
-  if (selLang == 2) return "\u041F\u0440\u0438\u0432\u0435\u0442! \u0427\u0435\u043C \u043C\u043E\u0433\u0443 \u043F\u043E\u043C\u043E\u0447\u044C?";
+  if (selLang == 0) return "Hello! How can I help you today?";
+  if (selLang == 1) return "Xin ch\u00E0o! T\u00F4i c\u00F3 th\u1EC3 gi\u00FAp g\u00EC cho b\u1EA1n?";
+  if (selLang == 3) return "\u041F\u0440\u0438\u0432\u0435\u0442! \u0427\u0435\u043C \u043C\u043E\u0433\u0443 \u043F\u043E\u043C\u043E\u0447\u044C?";
   return "Merhaba! Sana nasil yardimci olabilirim?";
 }
 
@@ -266,21 +284,87 @@ const char* cpToLatin(int cp) {
   return "?";
 }
 
+// Vietnamese: 12 vowels x 6 tones (none, grave, acute, hook, tilde, dot), lower + upper
+const char16_t* const VI_ROWS[24] = {
+  u"aàáảãạ",
+  u"ăằắẳẵặ",
+  u"âầấẩẫậ",
+  u"eèéẻẽẹ",
+  u"êềếểễệ",
+  u"iìíỉĩị",
+  u"oòóỏõọ",
+  u"ôồốổỗộ",
+  u"ơờớởỡợ",
+  u"uùúủũụ",
+  u"ưừứửữự",
+  u"yỳýỷỹỵ",
+  u"AÀÁẢÃẠ",
+  u"ĂẰẮẲẴẶ",
+  u"ÂẦẤẨẪẬ",
+  u"EÈÉẺẼẸ",
+  u"ÊỀẾỂỄỆ",
+  u"IÌÍỈĨỊ",
+  u"OÒÓỎÕỌ",
+  u"ÔỒỐỔỖỘ",
+  u"ƠỜỚỞỠỢ",
+  u"UÙÚỦŨỤ",
+  u"ƯỪỨỬỮỰ",
+  u"YỲÝỶỸỴ",
+};
+const char* VI_BASE = "aaaeeiooouuyAAAEEIOOOUUY";
+
+char viBase(int cp) {
+  if (cp == 0x0111) return 'd';
+  if (cp == 0x0110) return 'D';
+  for (int r = 0; r < 24; r++)
+    for (int c = 0; c < 6; c++) if ((int)VI_ROWS[r][c] == cp) return VI_BASE[r];
+  return 0;
+}
+
+int decodeUtf8(const String& in, int i, int& len) {
+  uint8_t c = (uint8_t)in[i]; int n = in.length();
+  if (c < 0x80) { len = 1; return c; }
+  if (c >= 0xE0 && c < 0xF0 && i + 2 < n) { len = 3; return ((c & 0x0F) << 12) | (((uint8_t)in[i+1] & 0x3F) << 6) | ((uint8_t)in[i+2] & 0x3F); }
+  if (c >= 0xC2 && c < 0xE0 && i + 1 < n) { len = 2; return ((c & 0x1F) << 6) | ((uint8_t)in[i+1] & 0x3F); }
+  len = (c >= 0xF0) ? 4 : 1; return 0xFFFD;
+}
+String encodeUtf8(int cp) {
+  String o;
+  if (cp < 0x80) o += (char)cp;
+  else if (cp < 0x800) { o += (char)(0xC0 | (cp >> 6)); o += (char)(0x80 | (cp & 0x3F)); }
+  else { o += (char)(0xE0 | (cp >> 12)); o += (char)(0x80 | ((cp >> 6) & 0x3F)); o += (char)(0x80 | (cp & 0x3F)); }
+  return o;
+}
+
+// Display font is ASCII only: Vietnamese/Turkish/Cyrillic are shown as Latin letters.
+// Text sent to / received from the AI stays real UTF-8.
 String foldTR(const String& in) {
   String out; out.reserve(in.length() + 8);
   int i = 0, n = in.length();
   while (i < n) {
-    uint8_t c = (uint8_t)in[i];
-    if (c < 0x80) { out += (char)c; i++; continue; }
-    if (c >= 0xC2 && c <= 0xDF && i + 1 < n) {      // 2 baytli (Turkce + Kiril)
-      uint8_t c2 = (uint8_t)in[i + 1];
-      int cp = ((c & 0x1F) << 6) | (c2 & 0x3F);
-      out += cpToLatin(cp);
-      i += 2;
-    } else if (c >= 0xE0) { out += "?"; i += 3; }   // 3 baytli: atla
-    else { out += "?"; i += 2; }
+    int len; int cp = decodeUtf8(in, i, len);
+    i += len;
+    if (cp < 0x80) { out += (char)cp; continue; }
+    char b = viBase(cp);
+    if (b) { out += b; continue; }
+    out += (cp == 0xFFFD) ? "?" : cpToLatin(cp);
   }
   return out;
+}
+
+// Vietnamese tone key: apply tone (1..5) to the last typed vowel; same tone again removes it.
+void applyTone(int tone) {
+  int n = inputText.length(); if (!n) return;
+  int i = n - 1;
+  while (i > 0 && ((uint8_t)inputText[i] & 0xC0) == 0x80) i--;
+  int len; int cp = decodeUtf8(inputText, i, len);
+  for (int r = 0; r < 24; r++)
+    for (int c = 0; c < 6; c++)
+      if ((int)VI_ROWS[r][c] == cp) {
+        int ncp = (c == tone) ? VI_ROWS[r][0] : VI_ROWS[r][tone];
+        inputText.remove(i); inputText += encodeUtf8(ncp);
+        return;
+      }
 }
 
 void delLastChar() {
@@ -297,17 +381,24 @@ bool apiKeyOk() {
 }
 
 // =====================================================================
-//  DOKUNMA
+//  TOUCH (+ calibration)
 // =====================================================================
+// Raw XPT2046 values (library rotation 0). Calibration stores the raw values measured at
+// screen x = CAL_M / SCR_W-CAL_M and y = CAL_M / SCR_H-CAL_M, plus whether raw x/y are swapped.
+#define CAL_M 20
+bool tcSwap = true;
+int  tcL = TOUCH_MIN_X, tcR = TOUCH_MAX_X, tcT = TOUCH_MIN_Y, tcB = TOUCH_MAX_Y;
+
 Touch readTouch() {
   Touch t = {false, 0, 0};
   if (ts.touched()) {
     TS_Point p = ts.getPoint();
-    int x = constrain(map(p.x, TOUCH_MIN_X, TOUCH_MAX_X, 0, SCR_W), 0, SCR_W - 1);
-    int y = constrain(map(p.y, TOUCH_MIN_Y, TOUCH_MAX_Y, 0, SCR_H), 0, SCR_H - 1);
+    int rh = tcSwap ? p.y : p.x, rv = tcSwap ? p.x : p.y;
+    int x = constrain(CAL_M + (long)(rh - tcL) * (SCR_W - 2 * CAL_M) / ((tcR == tcL) ? 1 : (tcR - tcL)), 0, SCR_W - 1);
+    int y = constrain(CAL_M + (long)(rv - tcT) * (SCR_H - 2 * CAL_M) / ((tcB == tcT) ? 1 : (tcB - tcT)), 0, SCR_H - 1);
     t.down = true; t.x = x; t.y = y;
 #if TOUCH_DEBUG
-    Serial.printf("RAW x=%d y=%d -> EKRAN x=%d y=%d\n", p.x, p.y, x, y);
+    Serial.printf("RAW x=%d y=%d -> SCREEN x=%d y=%d\n", p.x, p.y, x, y);
 #endif
   }
   return t;
@@ -316,6 +407,76 @@ Touch readTouch() {
 // =====================================================================
 //  CIZIM YARDIMCILARI
 // =====================================================================
+
+// ---- Touch calibration: touch 4 crosshairs, works even if touch is completely off ----
+void drawCross(int cx, int cy, uint16_t col) {
+  tft.drawFastHLine(cx - 14, cy, 29, col);
+  tft.drawFastVLine(cx, cy - 14, 29, col);
+  tft.drawCircle(cx, cy, 7, col);
+}
+
+bool sampleRawTouch(int& rx, int& ry) {      // wait for a touch, average it, wait for release
+  while (ts.touched()) delay(10);
+  while (!ts.touched()) delay(10);
+  long sx = 0, sy = 0; int n = 0;
+  unsigned long t0 = millis();
+  while (ts.touched() && millis() - t0 < 700) {
+    TS_Point p = ts.getPoint();
+    if (millis() - t0 > 120) { sx += p.x; sy += p.y; n++; }   // skip the first noisy samples
+    delay(8);
+  }
+  while (ts.touched()) delay(10);
+  if (n < 3) return false;
+  rx = sx / n; ry = sy / n;
+  return true;
+}
+
+void drawCalPrompt(int idx, const String& msg) {
+  const int px[4] = { CAL_M, SCR_W - CAL_M, CAL_M, SCR_W - CAL_M };
+  const int py[4] = { CAL_M, CAL_M, SCR_H - CAL_M, SCR_H - CAL_M };
+  tft.fillScreen(C_BG);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(C_TEXT, C_BG);
+  tft.drawString(tr("Touch Calibration", "Chinh cam ung"), SCR_W / 2, 90, 4);
+  tft.setTextColor(C_DIM, C_BG);
+  tft.drawString(msg, SCR_W / 2, 125, 2);
+  tft.drawString(String(idx + 1) + " / 4", SCR_W / 2, 150, 2);
+  drawCross(px[idx], py[idx], C_ACCENT2);
+}
+
+void runCalibration() {
+  const int NSTEP = 4;
+  int rx[NSTEP], ry[NSTEP];
+  String hint = tr("Tap the center of the crosshair", "Cham vao tam dau + tren man hinh");
+  for (;;) {
+    bool ok = true;
+    for (int i = 0; i < NSTEP; i++) {
+      drawCalPrompt(i, hint);
+      if (!sampleRawTouch(rx[i], ry[i])) { ok = false; break; }
+    }
+    if (ok) {
+      // corners: 0=TL 1=TR 2=BL 3=BR. Which raw axis changes along the screen's horizontal?
+      int dxH = abs((rx[1] + rx[3]) - (rx[0] + rx[2]));
+      int dyH = abs((ry[1] + ry[3]) - (ry[0] + ry[2]));
+      bool swp = dyH > dxH;
+      int* h = swp ? ry : rx; int* v = swp ? rx : ry;
+      int L = (h[0] + h[2]) / 2, R = (h[1] + h[3]) / 2, T = (v[0] + v[1]) / 2, B = (v[2] + v[3]) / 2;
+      if (abs(R - L) > 800 && abs(B - T) > 800) {
+        tcSwap = swp; tcL = L; tcR = R; tcT = T; tcB = B;
+        prefs.putBool("tcs", tcSwap); prefs.putInt("tcl", tcL); prefs.putInt("tcr", tcR);
+        prefs.putInt("tct", tcT); prefs.putInt("tcb", tcB); prefs.putBool("tcal", true);
+        tft.fillScreen(C_BG);
+        tft.setTextDatum(MC_DATUM); tft.setTextColor(C_ACCENT2, C_BG);
+        tft.drawString(tr("Calibration saved", "Da luu hieu chinh"), SCR_W / 2, SCR_H / 2, 4);
+        Serial.printf("CAL swap=%d L=%d R=%d T=%d B=%d\n", swp, L, R, T, B);
+        delay(900);
+        return;
+      }
+    }
+    hint = tr("Failed - tap each crosshair firmly", "That bai - an chac vao tung dau +");
+  }
+}
+
 void drawButton(int x, int y, int w, int h, const String& label,
                 uint16_t bg, uint16_t fg, uint8_t font = 2) {
   tft.fillRoundRect(x, y, w, h, 6, bg);
@@ -444,7 +605,7 @@ void drawSplash(const String& sub) {
 //  WiFi TARAMA + LISTE
 // =====================================================================
 void scanWifi() {
-  drawSplash("WiFi araniyor...");
+  drawSplash(tr("Scanning WiFi...", "Dang quet WiFi..."));
   WiFi.mode(WIFI_STA);
   WiFi.disconnect();
   delay(100);
@@ -465,13 +626,13 @@ void drawWifiList() {
   tft.fillRect(0, 0, SCR_W, 28, C_HEADER);
   tft.setTextColor(C_TEXT, C_HEADER);
   tft.setTextDatum(ML_DATUM);
-  tft.drawString("WiFi Sec", 10, 14, 4);
-  drawButton(SCR_W - 80, 3, 76, 22, "Yenile", C_ACCENT, C_TEXT, 2);
+  tft.drawString(tr("Select WiFi", "Chon WiFi"), 10, 14, 4);
+  drawButton(SCR_W - 80, 3, 76, 22, tr("Refresh", "Lam moi"), C_ACCENT, C_TEXT, 2);
 
   if (nets.empty()) {
     tft.setTextColor(C_DIM, C_BG);
     tft.setTextDatum(MC_DATUM);
-    tft.drawString("Ag bulunamadi", SCR_W / 2, 120, 4);
+    tft.drawString(tr("No networks found", "Khong tim thay mang"), SCR_W / 2, 120, 4);
     return;
   }
   int totalPages = (nets.size() + NETS_PER_PAGE - 1) / NETS_PER_PAGE;
@@ -486,15 +647,15 @@ void drawWifiList() {
     drawWifiIcon(SCR_W - 62, y + 4, rssiBars(nets[i].rssi));
     if (nets[i].secure) {
       tft.setTextColor(C_DIM, C_KEY);
-      tft.drawString("kilitli", SCR_W - 40, y + (rowH - 4) / 2, 1);
+      tft.drawString(tr("locked", "khoa"), SCR_W - 40, y + (rowH - 4) / 2, 1);
     }
     y += rowH;
   }
   tft.setTextColor(C_DIM, C_BG);
   tft.setTextDatum(MC_DATUM);
-  tft.drawString("Sayfa " + String(wifiPage + 1) + "/" + String(totalPages), SCR_W / 2, 224, 2);
-  if (wifiPage > 0)              drawButton(6, 214, 64, 22, "< Onceki", C_KEY_SP, C_TEXT, 1);
-  if (wifiPage < totalPages - 1) drawButton(SCR_W - 76, 214, 72, 22, "Sonraki >", C_KEY_SP, C_TEXT, 1);
+  tft.drawString(tr("Page ", "Trang ") + String(wifiPage + 1) + "/" + String(totalPages), SCR_W / 2, 224, 2);
+  if (wifiPage > 0)              drawButton(6, 214, 64, 22, tr("< Prev", "< Truoc"), C_KEY_SP, C_TEXT, 1);
+  if (wifiPage < totalPages - 1) drawButton(SCR_W - 76, 214, 72, 22, tr("Next >", "Sau >"), C_KEY_SP, C_TEXT, 1);
 }
 
 void handleWifiListTouch(int x, int y) {
@@ -521,7 +682,7 @@ void handleWifiListTouch(int x, int y) {
 // =====================================================================
 bool connectWifi() {
   led(0, 0, 1);
-  drawSplash("Baglaniyor: " + foldTR(wifiSSID));
+  drawSplash(tr("Connecting: ", "Dang ket noi: ") + foldTR(wifiSSID));
   WiFi.mode(WIFI_STA);
   WiFi.begin(wifiSSID.c_str(), wifiPass.c_str());
   unsigned long t0 = millis();
@@ -586,7 +747,7 @@ void drawAvatar(int x, int y, bool user) {
   tft.fillCircle(x + AV / 2, y + AV / 2, AV / 2, c);
   tft.setTextColor(C_TEXT, c);
   tft.setTextDatum(MC_DATUM);
-  tft.drawString(user ? "S" : "AI", x + AV / 2, y + AV / 2, 2);
+  tft.drawString(user ? "Me" : "AI", x + AV / 2, y + AV / 2, 2);
 }
 
 void drawChatArea() {
@@ -636,8 +797,8 @@ void drawChatInput() {
   tft.fillRoundRect(8, y + 5, SCR_W - 90, CHAT_INPUT_H - 10, 8, C_FIELD);
   tft.setTextColor(C_DIM, C_FIELD);
   tft.setTextDatum(ML_DATUM);
-  tft.drawString("Mesaj yaz...", 16, y + CHAT_INPUT_H / 2, 2);
-  drawButton(SCR_W - 76, y + 5, 68, CHAT_INPUT_H - 10, "Yaz", C_ACCENT, C_TEXT, 2);
+  tft.drawString(tr("Type a message...", "Nhap tin nhan..."), 16, y + CHAT_INPUT_H / 2, 2);
+  drawButton(SCR_W - 76, y + 5, 68, CHAT_INPUT_H - 10, tr("Type", "Nhap"), C_ACCENT, C_TEXT, 2);
 }
 
 void drawQuickBar() {
@@ -645,7 +806,7 @@ void drawQuickBar() {
   int gap = 4, bw = (SCR_W - gap * 5) / 4;
   for (int i = 0; i < 4; i++) {
     int bx = gap + i * (bw + gap);
-    drawButton(bx, QUICK_Y + 2, bw, QUICK_H - 4, QUICK_LBL[i], C_KEY, C_ACCENT2, 2);
+    drawButton(bx, QUICK_Y + 2, bw, QUICK_H - 4, quickLbl(i), C_KEY, C_ACCENT2, 2);
   }
 }
 
@@ -665,8 +826,8 @@ void drawModelList() {
   tft.fillRect(0, 0, SCR_W, 28, C_HEADER);
   tft.setTextColor(C_TEXT, C_HEADER);
   tft.setTextDatum(ML_DATUM);
-  tft.drawString("Model Sec", 10, 14, 4);
-  drawButton(SCR_W - 72, 3, 68, 22, "< Geri", C_ACCENT, C_TEXT, 2);
+  tft.drawString(tr("Select Model", "Chon Model"), 10, 14, 4);
+  drawButton(SCR_W - 72, 3, 68, 22, tr("< Back", "< Tro ve"), C_ACCENT, C_TEXT, 2);
 
   int totalPages = (MODEL_COUNT + MODELS_PER_PAGE - 1) / MODELS_PER_PAGE;
   int start = modelPage * MODELS_PER_PAGE, rowH = 34, y = 32;
@@ -678,14 +839,14 @@ void drawModelList() {
     tft.drawString(foldTR(MODELS[i].name), 14, y + (rowH - 4) / 2, 2);
     tft.setTextColor(C_ACCENT2, bg);
     tft.setTextDatum(MR_DATUM);
-    tft.drawString("ucretsiz", SCR_W - 16, y + (rowH - 4) / 2, 1);
+    tft.drawString(tr("free", "mien phi"), SCR_W - 16, y + (rowH - 4) / 2, 1);
     y += rowH;
   }
   tft.setTextColor(C_DIM, C_BG);
   tft.setTextDatum(MC_DATUM);
-  tft.drawString("Sayfa " + String(modelPage + 1) + "/" + String(totalPages), SCR_W / 2, 224, 2);
-  if (modelPage > 0)              drawButton(6, 214, 64, 22, "< Onceki", C_KEY_SP, C_TEXT, 1);
-  if (modelPage < totalPages - 1) drawButton(SCR_W - 76, 214, 72, 22, "Sonraki >", C_KEY_SP, C_TEXT, 1);
+  tft.drawString(tr("Page ", "Trang ") + String(modelPage + 1) + "/" + String(totalPages), SCR_W / 2, 224, 2);
+  if (modelPage > 0)              drawButton(6, 214, 64, 22, tr("< Prev", "< Truoc"), C_KEY_SP, C_TEXT, 1);
+  if (modelPage < totalPages - 1) drawButton(SCR_W - 76, 214, 72, 22, tr("Next >", "Sau >"), C_KEY_SP, C_TEXT, 1);
 }
 
 void handleModelTouch(int x, int y) {
@@ -713,31 +874,32 @@ void drawSettings() {
   tft.fillRect(0, 0, SCR_W, 28, C_HEADER);
   tft.setTextColor(C_TEXT, C_HEADER);
   tft.setTextDatum(ML_DATUM);
-  tft.drawString("Ayarlar", 10, 14, 4);
-  drawButton(SCR_W - 72, 3, 68, 22, "< Geri", C_ACCENT, C_TEXT, 2);
+  tft.drawString(tr("Settings", "Cai dat"), 10, 14, 4);
+  drawButton(SCR_W - 72, 3, 68, 22, tr("< Back", "< Tro ve"), C_ACCENT, C_TEXT, 2);
 
   tft.setTextColor(C_DIM, C_BG);
   tft.setTextDatum(TL_DATUM);
-  tft.drawString("WiFi: " + foldTR(wifiSSID.length() ? wifiSSID : String("yok")) +
-                 (apiKeyOk() ? "   API: OK" : "   API: EKSIK"), 10, 34, 2);
+  tft.drawString("WiFi: " + foldTR(wifiSSID.length() ? wifiSSID : tr("none", "khong")) +
+                 (apiKeyOk() ? "   API: OK" : tr("   API: MISSING", "   API: THIEU")), 10, 34, 2);
 
-  drawButton(10, 56,  146, 30, "WiFi Degistir", C_KEY, C_TEXT, 2);
-  drawButton(164, 56, 146, 30, "Model Sec",     C_KEY, C_TEXT, 2);
-  drawButton(10, 92,  146, 30, "Kisi: " + foldTR(PERSONAS[selPersona].name), C_KEY, C_TEXT, 2);
-  drawButton(164, 92, 146, 30, "Dil: " + foldTR(LANGS[selLang].name), C_KEY, C_ACCENT2, 2);
+  drawButton(10, 56,  146, 30, tr("Change WiFi", "Doi WiFi"), C_KEY, C_TEXT, 2);
+  drawButton(164, 56, 146, 30, tr("Select Model", "Chon Model"),     C_KEY, C_TEXT, 2);
+  drawButton(10, 92,  146, 30, tr("Persona: ", "Vai: ") + foldTR(PERSONAS[selPersona].name), C_KEY, C_TEXT, 2);
+  drawButton(164, 92, 146, 30, tr("Lang: ", "Ngu: ") + foldTR(LANGS[selLang].name), C_KEY, C_ACCENT2, 2);
 
   // Parlaklik
   tft.setTextColor(C_TEXT, C_BG);
   tft.setTextDatum(ML_DATUM);
-  tft.drawString("Parlaklik", 14, 143, 2);
+  tft.drawString(tr("Brightness", "Do sang"), 14, 143, 2);
   drawButton(150, 128, 40, 30, "-", C_KEY_SP, C_TEXT, 4);
   tft.setTextColor(C_TEXT, C_BG);
   tft.setTextDatum(MC_DATUM);
   tft.drawString(String(map(brightness, 25, 255, 0, 100)) + "%", 215, 143, 2);
   drawButton(240, 128, 40, 30, "+", C_KEY_SP, C_TEXT, 4);
 
-  drawButton(10, 166, 300, 30, "Sohbeti Temizle", C_KEY, C_TEXT, 2);
-  drawButton(10, 202, 300, 30, "WiFi Sifirla", C_ERR_BUB, C_TEXT, 2);
+  drawButton(10, 166, 146, 30, tr("Clear Chat", "Xoa chat"), C_KEY, C_TEXT, 2);
+  drawButton(164, 166, 146, 30, tr("Calibrate", "Chinh cam ung"), C_KEY, C_ACCENT2, 2);
+  drawButton(10, 202, 300, 30, tr("Reset WiFi", "Dat lai WiFi"), C_ERR_BUB, C_TEXT, 2);
 }
 
 void handleSettingsTouch(int x, int y) {
@@ -748,7 +910,7 @@ void handleSettingsTouch(int x, int y) {
   }
   if (y >= 92 && y <= 122) {                 // kisilik (sol) / dil (sag)
     if (x < 160) { selPersona = (selPersona + 1) % PERSONA_COUNT; prefs.putInt("persona", selPersona); }
-    else         { selLang    = (selLang + 1) % LANG_COUNT;       prefs.putInt("lang", selLang); }
+    else         { selLang    = (selLang + 1) % LANG_COUNT;       prefs.putInt("lang2", selLang); syncTime(); }
     needRedraw = true; return;
   }
   if (y >= 128 && y <= 158) {                // parlaklik
@@ -758,7 +920,10 @@ void handleSettingsTouch(int x, int y) {
     prefs.putInt("bright", brightness);
     needRedraw = true; return;
   }
-  if (y >= 166 && y <= 196) {                // sohbeti temizle
+  if (y >= 166 && y <= 196 && x >= 160) {    // touch calibration
+    runCalibration(); needRedraw = true; return;
+  }
+  if (y >= 166 && y <= 196) {                // clear chat
     messages.clear(); lastUsed = ""; chatScroll = 0;
     prefs.remove("chatlog");
     state = ST_CHAT; needRedraw = true; return;
@@ -782,7 +947,22 @@ void pushKey(int x, int y, int w, int h, String label, String value, int special
 void buildKeyboard() {
   keys.clear();
   int h = ROW_H - KGAP;
-  if (kbLayer == L_TR) {
+  if (kbLayer == L_TR && selLang == 1) {          // Vietnamese letters + tone keys
+    const char* lo_l[7] = { "a(", "a^", "d-", "e^", "o^", "o+", "u+" };
+    const char* up_l[7] = { "A(", "A^", "D-", "E^", "O^", "O+", "U+" };
+    const char* lo_v[7] = { "\u0103", "\u00E2", "\u0111", "\u00EA", "\u00F4", "\u01A1", "\u01B0" };
+    const char* up_v[7] = { "\u0102", "\u00C2", "\u0110", "\u00CA", "\u00D4", "\u01A0", "\u01AF" };
+    int kw = 38, n = 7, x0 = (SCR_W - n * kw) / 2;
+    for (int i = 0; i < n; i++)
+      pushKey(x0 + i * kw + KGAP, KB_TOP, kw - 2 * KGAP, h, viUpper ? up_l[i] : lo_l[i], viUpper ? up_v[i] : lo_v[i], 0);
+    const char* tl[5] = { "`", "'", "?", "~", "." };           // grave, acute, hook, tilde, dot
+    int kw2 = 40, m = 5, bw = 50, tot = m * kw2 + bw, x2 = (SCR_W - tot) / 2, y2 = KB_TOP + ROW_H;
+    for (int i = 0; i < m; i++) pushKey(x2 + i * kw2 + KGAP, y2, kw2 - 2 * KGAP, h, tl[i], String(i + 1), 7);
+    pushKey(x2 + m * kw2 + KGAP, y2, bw - 2 * KGAP, h, "<-", "", 2);
+    int y3 = KB_TOP + 2 * ROW_H;
+    pushKey(10, y3, 100, h, viUpper ? "ABC>abc" : "abc>ABC", "", 8);
+    pushKey(120, y3, SCR_W - 130, h, tr("ABC letters", "ABC chu"), "", 6);
+  } else if (kbLayer == L_TR) {
     const char* lo_v[7] = { "\u00E7", "\u011F", "\u0131", "\u0130", "\u00F6", "\u015F", "\u00FC" };
     const char* lo_l[7] = { "c", "g", "i", "I", "o", "s", "u" };
     int kw = 38, n = 7, x0 = (SCR_W - n * kw) / 2;
@@ -793,7 +973,7 @@ void buildKeyboard() {
     for (int i = 0; i < m; i++) pushKey(x2 + i * kw2 + KGAP, y2, kw2 - 2 * KGAP, h, up_l[i], up_v[i], 0);
     pushKey(x2 + m * kw2 + KGAP, y2, bw - 2 * KGAP, h, "<-", "", 2);
     int y3 = KB_TOP + 2 * ROW_H;
-    pushKey(60, y3, SCR_W - 120, h, "ABC harfler", "", 6);
+    pushKey(60, y3, SCR_W - 120, h, tr("ABC letters", "ABC chu"), "", 6);
   } else {
     const char** rows = (kbLayer == L_LOWER) ? rowsLower : (kbLayer == L_UPPER) ? rowsUpper : rowsSym;
     { int n = strlen(rows[0]); int kw = SCR_W / n;
@@ -811,10 +991,10 @@ void buildKeyboard() {
   }
   { int y = KB_TOP + 3 * ROW_H, layW = 50, trW = 44, entW = 64;
     pushKey(KGAP, y, layW - 2 * KGAP, h, (kbLayer == L_SYM) ? "ABC" : "123", "", 5);
-    pushKey(layW + KGAP, y, trW - 2 * KGAP, h, "TR", "", 6);
+    pushKey(layW + KGAP, y, trW - 2 * KGAP, h, (selLang == 1) ? "VI" : "TR", "", 6);
     int spX = layW + trW, spW = SCR_W - spX - entW;
-    pushKey(spX + KGAP, y, spW - 2 * KGAP, h, "bosluk", " ", 3);
-    pushKey(SCR_W - entW + KGAP, y, entW - 2 * KGAP, h, (kbTarget == KT_CHAT) ? "Gonder" : "Tamam", "", 4);
+    pushKey(spX + KGAP, y, spW - 2 * KGAP, h, tr("space", "cach"), " ", 3);
+    pushKey(SCR_W - entW + KGAP, y, entW - 2 * KGAP, h, (kbTarget == KT_CHAT) ? tr("Send", "Gui") : tr("OK", "Xong"), "", 4);
   }
 }
 
@@ -881,8 +1061,8 @@ int findKey(int x, int y) {
 //  OPENROUTER (kod-ici yedekleme)
 // =====================================================================
 void callOpenRouter() {
-  if (WiFi.status() != WL_CONNECTED) { addMessage(R_ERR, "WiFi baglantisi yok."); return; }
-  if (!apiKeyOk()) { addMessage(R_ERR, "API anahtari eksik. Kodda API_KEY satirini duzenle."); return; }
+  if (WiFi.status() != WL_CONNECTED) { addMessage(R_ERR, tr("No WiFi connection.", "Khong co ket noi WiFi.")); return; }
+  if (!apiKeyOk()) { addMessage(R_ERR, tr("API key missing. Edit secrets.h and rebuild.", "Thieu API key. Sua secrets.h roi build lai.")); return; }
 
   led(0, 0, 1);   // dusunuyor: mavi
 
@@ -900,7 +1080,7 @@ void callOpenRouter() {
     tft.fillRect(0, yb, SCR_W, CHAT_INPUT_H, C_HEADER);
     tft.setTextColor(C_ACCENT, C_HEADER);
     tft.setTextDatum(MC_DATUM);
-    tft.drawString(foldTR(MODELS[mi].name) + " dusunuyor...", SCR_W / 2, yb + CHAT_INPUT_H / 2, 2);
+    tft.drawString(foldTR(MODELS[mi].name) + tr(" is thinking...", " dang nghi..."), SCR_W / 2, yb + CHAT_INPUT_H / 2, 2);
 
     JsonDocument req;
     req["model"] = MODELS[mi].slug;
@@ -922,7 +1102,7 @@ void callOpenRouter() {
     String payload; serializeJson(req, payload);
 
     HTTPClient https; https.setTimeout(HTTP_TIMEOUT_MS);
-    if (!https.begin(client, OPENROUTER_URL)) { lastDetail = "baglanti baslatilamadi"; continue; }
+    if (!https.begin(client, OPENROUTER_URL)) { lastDetail = "connection failed"; continue; }
     https.addHeader("Content-Type", "application/json");
     https.addHeader("Authorization", String("Bearer ") + API_KEY);
     https.addHeader("HTTP-Referer", "https://cyd.local");
@@ -935,7 +1115,7 @@ void callOpenRouter() {
 
     if (code == 200) {
       JsonDocument doc;
-      if (deserializeJson(doc, body)) { lastCode = 200; lastDetail = "cozumlenemedi"; continue; }
+      if (deserializeJson(doc, body)) { lastCode = 200; lastDetail = "parse error"; continue; }
       const char* content = doc["choices"][0]["message"]["content"];
       if (content != nullptr && strlen(content) > 0) {
         lastUsed = foldTR(MODELS[mi].name);
@@ -943,7 +1123,7 @@ void callOpenRouter() {
         led(0, 1, 0);   // basari: yesil
         return;
       }
-      lastCode = 200; lastDetail = "bos cevap"; continue;
+      lastCode = 200; lastDetail = "empty reply"; continue;
     }
     lastCode = code;
     JsonDocument ed;
@@ -955,12 +1135,12 @@ void callOpenRouter() {
 
   led(1, 0, 0);   // hata: kirmizi
   if (lastCode == 401)
-    addMessage(R_ERR, "API anahtari gecersiz (401). Kodda API_KEY satirini kontrol et.");
+    addMessage(R_ERR, tr("Invalid API key (401). Check secrets.h.", "API key khong hop le (401). Kiem tra secrets.h."));
   else if (lastCode == 429)
-    addMessage(R_ERR, "Tum bedava modeller su an limitte (429). Birkac dakika bekle. Surekli "
-                      "kullanacaksan OpenRouter hesabina bir kerelik 10$ kredi eklersen limit cok artar.");
+    addMessage(R_ERR, tr("All free models are rate limited (429). Wait a few minutes. Adding $10 credit on OpenRouter raises the limits a lot.",
+                         "Tat ca model mien phi dang bi gioi han (429). Doi vai phut. Nap 10$ vao OpenRouter se tang gioi han nhieu."));
   else
-    addMessage(R_ERR, "Cevap alinamadi (" + String(lastCode) + "): " + lastDetail);
+    addMessage(R_ERR, tr("No reply (", "Khong co phan hoi (") + String(lastCode) + "): " + lastDetail);
 }
 
 // =====================================================================
@@ -986,7 +1166,7 @@ void handleChatTouch_press(int x, int y) {
     for (int i = 0; i < 4; i++) {
       int bx = gap + i * (bw + gap);
       if (x >= bx && x <= bx + bw) {
-        inputText = QUICK_PRE[i];
+        inputText = quickPre(i);
         kbTarget = KT_CHAT; kbLayer = L_LOWER;
         state = ST_KEYBOARD; needRedraw = true;
         return;
@@ -1029,6 +1209,8 @@ void handleKeyboardPress(int tx, int ty) {
     case 4: keyboardConfirm(); break;
     case 5: kbLayer = (kbLayer == L_SYM) ? L_LOWER : L_SYM; drawKeyboard(); break;
     case 6: kbLayer = (kbLayer == L_TR)  ? L_LOWER : L_TR;  drawKeyboard(); break;
+    case 7: applyTone(k.value.toInt()); drawInputField(); break;
+    case 8: viUpper = !viUpper; drawKeyboard(); break;
   }
 }
 
@@ -1050,7 +1232,7 @@ void setup() {
   wifiSSID   = prefs.getString("ssid", "");
   selModel   = prefs.getInt("model", 0);
   selPersona = prefs.getInt("persona", 0);
-  selLang    = prefs.getInt("lang", 0);
+  selLang    = prefs.getInt("lang2", 0);
   brightness = prefs.getInt("bright", 210);
   if (selModel < 0 || selModel >= MODEL_COUNT) selModel = 0;
   if (selPersona < 0 || selPersona >= PERSONA_COUNT) selPersona = 0;
@@ -1058,13 +1240,19 @@ void setup() {
   brightness = constrain(brightness, 25, 255);
 
   applyBrightness();
-  drawSplash("baslatiliyor...");
-  Serial.printf("Ekran: %d x %d (rot %d)\n", tft.width(), tft.height(), SCREEN_ROTATION);
-  delay(700);
-
   touchSPI.begin(XPT2046_CLK, XPT2046_MISO, XPT2046_MOSI, XPT2046_CS);
   ts.begin(touchSPI);
-  ts.setRotation(SCREEN_ROTATION);
+  ts.setRotation(0);   // raw coordinates; orientation is handled by calibration
+  if (prefs.getBool("tcal", false)) {
+    tcSwap = prefs.getBool("tcs", true); tcL = prefs.getInt("tcl", tcL); tcR = prefs.getInt("tcr", tcR);
+    tcT = prefs.getInt("tct", tcT); tcB = prefs.getInt("tcb", tcB);
+  }
+  drawSplash(tr("starting... (touch to calibrate)", "dang khoi dong... (cham de chinh)"));
+  Serial.printf("Ekran: %d x %d (rot %d)\n", tft.width(), tft.height(), SCREEN_ROTATION);
+  // Calibrate on first boot, or when the screen is touched during the splash
+  bool wantCal = !prefs.getBool("tcal", false);
+  for (unsigned long t0 = millis(); millis() - t0 < 1500; delay(20)) if (ts.touched()) wantCal = true;
+  if (wantCal) runCalibration();
 
   loadChat();
 
@@ -1072,7 +1260,7 @@ void setup() {
     String savedPass = prefs.getString("pass", "");
     wifiPass = savedPass;
     led(0, 0, 1);
-    drawSplash("Kayitli WiFi'ye baglaniliyor...");
+    drawSplash(tr("Connecting to saved WiFi...", "Dang ket noi WiFi da luu..."));
     WiFi.mode(WIFI_STA);
     WiFi.begin(wifiSSID.c_str(), savedPass.c_str());
     unsigned long t0 = millis();
@@ -1084,7 +1272,7 @@ void setup() {
     syncTime();
     if (messages.empty()) {
       addMessage(R_AI, greetingMsg());
-      if (!apiKeyOk()) addMessage(R_ERR, "Uyari: API anahtari girilmemis. Kodda API_KEY satirini duzenle.");
+      if (!apiKeyOk()) addMessage(R_ERR, tr("Warning: API key not set. Edit secrets.h and rebuild.", "Canh bao: chua dat API key. Sua secrets.h roi build lai."));
     }
     state = ST_CHAT;
   } else {
@@ -1114,11 +1302,11 @@ void loop() {
     if (connectWifi()) {
       syncTime();
       if (messages.empty()) addMessage(R_AI, greetingMsg());
-      if (!apiKeyOk()) addMessage(R_ERR, "Uyari: API anahtari girilmemis. Kodda API_KEY satirini duzenle.");
+      if (!apiKeyOk()) addMessage(R_ERR, tr("Warning: API key not set. Edit secrets.h and rebuild.", "Canh bao: chua dat API key. Sua secrets.h roi build lai."));
       state = ST_CHAT;
     } else {
       led(1, 0, 0);
-      drawSplash("Baglanti basarisiz - sifre yanlis olabilir");
+      drawSplash(tr("Connection failed - wrong password?", "Ket noi that bai - sai mat khau?"));
       delay(1800); led(0, 0, 0);
       scanWifi(); state = ST_WIFI_LIST;
     }
