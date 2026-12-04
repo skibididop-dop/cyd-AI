@@ -137,7 +137,9 @@ static const int   HTTP_TIMEOUT_MS = 30000;
 // =====================================================================
 TFT_eSPI tft = TFT_eSPI();
 SPIClass touchSPI(VSPI);
-XPT2046_Touchscreen ts(XPT2046_CS, XPT2046_IRQ);
+// Polling mode (no IRQ pin): with the IRQ pin the library only reads the chip after a GPIO36
+// falling-edge interrupt, which never fires on some CYD ST7789 boards / ESP32 core 3.x.
+XPT2046_Touchscreen ts(XPT2046_CS);
 Preferences prefs;
 
 // =====================================================================
