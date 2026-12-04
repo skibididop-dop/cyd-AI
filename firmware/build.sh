@@ -1,0 +1,10 @@
+#!/bin/sh
+# Builds CYD 2.4" (ST7789) firmware. TFT_eSPI configured via flags (USER_SETUP_LOADED), no library edits needed.
+cd "$(dirname "$0")"
+FLAGS="-DUSER_SETUP_LOADED=1 -DST7789_DRIVER=1 -DTFT_WIDTH=240 -DTFT_HEIGHT=320 -DTFT_RGB_ORDER=TFT_BGR -DTFT_INVERSION_ON=1 \
+-DTFT_MISO=12 -DTFT_MOSI=13 -DTFT_SCLK=14 -DTFT_CS=15 -DTFT_DC=2 -DTFT_RST=-1 -DTFT_BL=21 -DTFT_BACKLIGHT_ON=HIGH \
+-DLOAD_GLCD=1 -DLOAD_FONT2=1 -DLOAD_FONT4=1 -DLOAD_FONT6=1 -DLOAD_FONT7=1 -DLOAD_FONT8=1 -DLOAD_GFXFF=1 -DSMOOTH_FONT=1 \
+-DSPI_FREQUENCY=55000000 -DSPI_READ_FREQUENCY=20000000 -DUSE_HSPI_PORT=1"
+arduino-cli compile --fqbn esp32:esp32:esp32:PartitionScheme=huge_app \
+  --build-property "build.extra_flags=$FLAGS" --build-path build \
+  --output-dir out CYD-AI-Chat-ST7789

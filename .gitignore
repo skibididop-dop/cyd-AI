@@ -1,0 +1,5 @@
+firmware/*/secrets.h
+firmware/build/
+firmware/*.bin
+firmware/*/build/
+firmware/out/
