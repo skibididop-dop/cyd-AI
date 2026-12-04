@@ -1,4 +1,5 @@
 @echo off
+if not "%~1"=="run" ( cmd /k ""%~f0" run" & exit /b )
 setlocal enabledelayedexpansion
 cd /d "%~dp0"
 
@@ -17,7 +18,7 @@ if errorlevel 1 (
 
 rem ---- 2. API key (secrets.h is gitignored) ----
 if not exist "CYD-AI-Chat-ST7789\secrets.h" (
-  set /p KEY=Enter OpenRouter API key (sk-or-v1-...): 
+  set /p KEY=Enter OpenRouter API key, starts with sk-or-v1-: 
   > "CYD-AI-Chat-ST7789\secrets.h" (
     echo #pragma once
     echo #define OPENROUTER_API_KEY "!KEY!"
