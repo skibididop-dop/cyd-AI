@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stage the current firmware with XPT2046_Touchscreen on the 2.4-inch CYD bus."""
+"""Stage the CYD sketch with the XPT2046 library and verified TLS bundle."""
 from pathlib import Path
 import sys
 
@@ -8,11 +8,18 @@ if len(sys.argv) != 3:
 
 source = Path(sys.argv[1]).read_text(encoding="utf-8")
 
-old_includes = "#include <TFT_eSPI.h>\n#include <SPI.h>"
-new_includes = "#include <TFT_eSPI.h>\n#include <XPT2046_Touchscreen.h>\n#include <SPI.h>"
-if source.count(old_includes) != 1:
-    raise SystemExit("Could not find expected include block; firmware source may have changed.")
-source = source.replace(old_includes, new_includes, 1)
+def replace_once(old: str, new: str, label: str) -> None:
+    global source
+    count = source.count(old)
+    if count != 1:
+        raise SystemExit(f"Expected exactly one {label}; found {count}.")
+    source = source.replace(old, new, 1)
+
+replace_once(
+    "#include <TFT_eSPI.h>\n#include <SPI.h>",
+    "#include <TFT_eSPI.h>\n#include <XPT2046_Touchscreen.h>\n#include <SPI.h>\n#include <esp_crt_bundle.h>",
+    "include block",
+)
 
 old_touch = '''// ESP32-2432S024R: the XPT2046 touch controller shares the display SPI bus (MOSI13 MISO12 SCLK14)
 // and only has its own chip select (GPIO33, TOUCH_CS) -> use TFT_eSPI's built-in touch reading,
@@ -37,8 +44,8 @@ class XptTouch {
   }
 };
 XptTouch ts;'''
-new_touch = '''// ESP32-2432S024R (2.4-inch resistive CYD): touch shares the display HSPI bus.
-// SPI: SCLK=14, MISO=12, MOSI=13; touch CS=33 and active-low IRQ=36.
+new_touch = '''// 2.4-inch resistive CYD (ESP32-2432S024R): XPT2046 shares HSPI with TFT.
+// TFT and touch: SCLK=14, MISO=12, MOSI=13; separate CS pins TFT=15, touch=33; IRQ=36.
 #define XPT2046_IRQ 36
 #define XPT2046_CS  33
 #define TOUCH_SCLK  14
@@ -51,10 +58,9 @@ struct TouchPoint { int x, y, z; };
 class XptTouch {
  public:
   void begin() {
-    // Explicitly route this SPI host to the CYD shared display/touch bus.
     touchSPI.begin(TOUCH_SCLK, TOUCH_MISO, TOUCH_MOSI, XPT2046_CS);
     touchController.begin(touchSPI);
-    touchController.setRotation(0); // Keep raw axes; application calibration handles orientation.
+    touchController.setRotation(0); // Keep raw values; app calibration maps orientation.
   }
   bool touched() { return touchController.touched(); }
   TouchPoint getPoint() {
@@ -63,13 +69,12 @@ class XptTouch {
   }
 };
 XptTouch ts;'''
-if source.count(old_touch) != 1:
-    raise SystemExit("Could not find expected TFT_eSPI touch adapter; firmware source may have changed.")
-source = source.replace(old_touch, new_touch, 1)
+replace_once(old_touch, new_touch, "touch adapter")
 source = source.replace("TS_Point p = ts.getPoint();", "TouchPoint p = ts.getPoint();")
 source = source.replace("TS_Point d = ts.getPoint();", "TouchPoint d = ts.getPoint();")
-if "tft.getTouchRaw" in source or "struct TS_Point" in source:
-    raise SystemExit("TFT_eSPI touch reads or conflicting point type remain in staged source.")
+replace_once("  client.setInsecure();", "  client.setCACertBundle(x509_crt_bundle_start);", "TLS configuration")
+if "tft.getTouchRaw" in source or "struct TS_Point" in source or "setInsecure" in source:
+    raise SystemExit("Unsafe/old touch or TLS code remains after staging.")
 
 Path(sys.argv[2]).parent.mkdir(parents=True, exist_ok=True)
 Path(sys.argv[2]).write_text(source, encoding="utf-8", newline="\n")

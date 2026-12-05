@@ -1,106 +1,29 @@
-## Required Libraries
+# C++-based Arduino sketch; the production firmware is built by `firmware/build.sh` or `firmware/build.bat`.
+# Do not upload the raw firmware .ino directly: the build scripts stage the XPT2046 driver and apply board pins.
+## Required libraries
+- TFT_eSPI
+- XPT2046_Touchscreen
+- ArduinoJson 7.4.2
+- ESP32 Arduino core
 
-Install the following libraries through Arduino IDE Library Manager before uploading the firmware:
+## Build (2.4-inch resistive CYD / ESP32-2432S024R)
 
-| Library             | Author                 |
-| ------------------- | ---------------------- |
-| TFT_eSPI            | Bodmer                 |
-| XPT2046_Touchscreen | Paul Stoffregen        |
-| ArduinoJson         | Benoit Blanchon        |
-| Preferences         | Built-in ESP32 Library |
-| WiFi                | Built-in ESP32 Library |
-| HTTPClient          | Built-in ESP32 Library |
-| WiFiClientSecure    | Built-in ESP32 Library |
-| SPI                 | Built-in ESP32 Library |
-| NTPClient           | Fabrice Weinberg       |
-| WiFiUdp             | Built-in ESP32 Library |
+Install Arduino CLI and Python 3, then set the key in `firmware/CYD-AI-Chat-ST7789/secrets.h` (copy `secrets.h.example` first). Run one of:
 
----
-
-## Installation
-
-### 1. Install Arduino IDE
-
-Download and install Arduino IDE:
-
-https://www.arduino.cc/en/software
-
-### 2. Install ESP32 Board Package
-
-Open:
-
-Tools → Board → Boards Manager
-
-Search for:
-
-ESP32
-
-Install:
-
-ESP32 by Espressif Systems
-
----
-
-### 3. Install Required Libraries
-
-Open:
-
-Sketch → Include Library → Manage Libraries
-
-Install all libraries listed above.
-
----
-
-### 4. Configure TFT_eSPI
-
-Open:
-
-Documents/Arduino/libraries/TFT_eSPI/User_Setup.h
-
-Configure the display according to your Cheap Yellow Display model.
-
----
-
-### 5. Add Your OpenRouter API Key
-
-Locate:
-
-```cpp
-static const char* API_KEY = "YOUR_OPENROUTER_API_KEY";
+```sh
+cd firmware
+./build.sh ili9341
 ```
 
-Replace it with your own OpenRouter API key.
+On Windows:
 
----
+```bat
+cd firmware
+build.bat ili9341
+```
 
-### 6. Select Board
+Use `ili9341n` or `st7789` instead if that matches the display controller. The scripts build the XPT2046 implementation on shared HSPI: SCLK 14, MISO 12, MOSI 13, touch CS 33, IRQ 36. They produce `firmware/CYD-AI-Chat-ST7789-merged.bin`, to flash at address `0x0`.
 
-Tools → Board
+## TLS
 
-Select:
-
-ESP32 Dev Module
-
-(or the board recommended for your CYD model)
-
----
-
-### 7. Upload
-
-Connect the ESP32 using USB.
-
-Press Upload.
-
-After flashing, configure Wi-Fi and start chatting.
-
----
-
-## Supported Hardware
-
-* ESP32-2432S028R (Cheap Yellow Display)
-
----
-
-## Firmware Version
-
-Current Release: v2.0.0
+The staged firmware uses ESP-IDF's certificate bundle through `WiFiClientSecure::setCACertBundle`; it does not disable certificate verification. Use an ESP32 Arduino core with certificate bundle support enabled.
