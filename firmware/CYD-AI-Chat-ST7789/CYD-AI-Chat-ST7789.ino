@@ -86,7 +86,10 @@ static const int   MAX_TOKENS      = 400;
 static const int   API_HISTORY     = 6;
 static const int   HTTP_TIMEOUT_MS = 30000;
 
-#define TFT_INVERT_COLORS true
+#ifndef CYD_INVERT
+  #define CYD_INVERT true       // set by build script: true for ST7789, false for ILI9341
+#endif
+#define TFT_INVERT_COLORS CYD_INVERT
 #define SCREEN_ROTATION   1     // ekran dikey/yarim gorunuyorsa 3, sonra 0, sonra 2 dene
 
 // Dokunmatik kalibrasyon (yatay)
@@ -96,12 +99,6 @@ static const int   HTTP_TIMEOUT_MS = 30000;
 #define TOUCH_MIN_Y 200
 #define TOUCH_MAX_Y 3900
 
-// Dokunmatik SPI (CYD sabit)
-#define XPT2046_IRQ  36
-#define XPT2046_MOSI 32
-#define XPT2046_MISO 39
-#define XPT2046_CLK  25
-#define XPT2046_CS   33
 
 // RGB LED (CYD sabit, aktif LOW)
 #define LED_R 4
@@ -135,51 +132,26 @@ static const int   HTTP_TIMEOUT_MS = 30000;
 //  NESNELER
 // =====================================================================
 TFT_eSPI tft = TFT_eSPI();
-// XPT2046 touch controller read with software ("bit-bang") SPI on its own pins (CLK25 MOSI32
-// MISO39 CS33). No SPI peripheral and no IRQ pin are used, so it cannot clash with the display
-// (HSPI) and does not depend on ESP32 core / library SPI quirks. Recommended by the CYD docs.
+// ESP32-2432S024R: the XPT2046 touch controller shares the display SPI bus (MOSI13 MISO12 SCLK14)
+// and only has its own chip select (GPIO33, TOUCH_CS) -> use TFT_eSPI's built-in touch reading,
+// which handles the shared bus. Raw values only; orientation is handled by calibration.
 struct TS_Point { int x, y, z; };
 class XptTouch {
  public:
-  void begin() {
-    pinMode(XPT2046_CS, OUTPUT);   digitalWrite(XPT2046_CS, HIGH);
-    pinMode(XPT2046_CLK, OUTPUT);  digitalWrite(XPT2046_CLK, LOW);
-    pinMode(XPT2046_MOSI, OUTPUT); digitalWrite(XPT2046_MOSI, LOW);
-    pinMode(XPT2046_MISO, INPUT);
-  }
-  bool touched() { update(); return p.z >= 300; }
+  void begin() {}
+  bool touched() { update(); return p.z >= 350; }
   TS_Point getPoint() { if (millis() - last > 4) update(); return p; }
  private:
   TS_Point p = {0, 0, 0};
   unsigned long last = 0;
-  // one 24-clock conversion: 8 command bits out, then 16 bits in (null bit, 12 data bits, 3 zeros)
-  uint16_t convert(uint8_t cmd) {
-    for (int i = 7; i >= 0; i--) {
-      digitalWrite(XPT2046_MOSI, (cmd >> i) & 1);
-      delayMicroseconds(1); digitalWrite(XPT2046_CLK, HIGH);
-      delayMicroseconds(1); digitalWrite(XPT2046_CLK, LOW);
-    }
-    uint16_t v = 0;
-    for (int i = 0; i < 16; i++) {
-      delayMicroseconds(1); digitalWrite(XPT2046_CLK, HIGH);
-      v = (v << 1) | (digitalRead(XPT2046_MISO) ? 1 : 0);
-      delayMicroseconds(1); digitalWrite(XPT2046_CLK, LOW);
-    }
-    return (v >> 3) & 0x0FFF;
-  }
-  static int med3(int a, int b, int c) { return max(min(a, b), min(max(a, b), c)); }
   void update() {
     last = millis();
-    digitalWrite(XPT2046_CS, LOW);
-    int z1 = convert(0xB1), z2 = convert(0xC1);
-    int z = z1 + 4095 - z2;
-    if (z < 300) { digitalWrite(XPT2046_CS, HIGH); p.x = p.y = 0; p.z = (z < 0) ? 0 : z; return; }
-    convert(0x91);   // first X after Z is noisy
-    int x[3], y[3];
-    for (int i = 0; i < 3; i++) { x[i] = convert(0x91); y[i] = convert(0xD1); }
-    convert(0x90);   // power down
-    digitalWrite(XPT2046_CS, HIGH);
-    p.x = med3(x[0], x[1], x[2]); p.y = med3(y[0], y[1], y[2]); p.z = z;
+    uint16_t z = tft.getTouchRawZ();
+    p.z = z;
+    if (z >= 350) {
+      uint16_t x, y; tft.getTouchRaw(&x, &y);
+      p.x = x; p.y = y;
+    } else { p.x = p.y = 0; }
   }
 };
 XptTouch ts;
