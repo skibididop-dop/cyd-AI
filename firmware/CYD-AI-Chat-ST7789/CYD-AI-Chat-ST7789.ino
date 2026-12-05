@@ -94,10 +94,10 @@ static const int   HTTP_TIMEOUT_MS = 30000;
 
 // Dokunmatik kalibrasyon (yatay)
 #define TOUCH_DEBUG   0
-#define TOUCH_MIN_X 200
-#define TOUCH_MAX_X 3900
-#define TOUCH_MIN_Y 200
-#define TOUCH_MAX_Y 3900
+#define TOUCH_MIN_X 330
+#define TOUCH_MAX_X 3700
+#define TOUCH_MIN_Y 370
+#define TOUCH_MAX_Y 3825
 
 
 // RGB LED (CYD sabit, aktif LOW)
@@ -435,8 +435,14 @@ void drawCross(int cx, int cy, uint16_t col) {
   tft.drawCircle(cx, cy, 7, col);
 }
 
+// wait (max ms) for the touch to be released; a stuck-high pressure reading must never hang the UI
+void waitRelease(unsigned long maxMs) {
+  unsigned long t0 = millis();
+  while (ts.touched() && millis() - t0 < maxMs) delay(10);
+}
+
 bool sampleRawTouch(int& rx, int& ry) {      // wait for a touch, average it, wait for release
-  while (ts.touched()) delay(10);
+  waitRelease(1500);
   unsigned long lastDbg = 0;
   while (!ts.touched()) {
     delay(10);
@@ -455,7 +461,7 @@ bool sampleRawTouch(int& rx, int& ry) {      // wait for a touch, average it, wa
     if (millis() - t0 > 120) { sx += p.x; sy += p.y; n++; }   // skip the first noisy samples
     delay(8);
   }
-  while (ts.touched()) delay(10);
+  waitRelease(1500);
   if (n < 3) return false;
   rx = sx / n; ry = sy / n;
   return true;
@@ -478,7 +484,7 @@ void runCalibration() {
   const int NSTEP = 4;
   int rx[NSTEP], ry[NSTEP];
   String hint = tr("Tap the center of the crosshair", "Cham vao tam dau + tren man hinh");
-  for (;;) {
+  for (int attempt = 0; attempt < 4; attempt++) {
     bool ok = true;
     for (int i = 0; i < NSTEP; i++) {
       drawCalPrompt(i, hint);
@@ -505,6 +511,13 @@ void runCalibration() {
     }
     hint = tr("Failed - tap each crosshair firmly", "That bai - an chac vao tung dau +");
   }
+  // 4 failed attempts: keep going with default values (not saved, so the next boot asks again)
+  tft.fillScreen(C_BG);
+  tft.setTextDatum(MC_DATUM); tft.setTextColor(C_ERR_BUB, C_BG);
+  tft.drawString(tr("Calibration failed", "Hieu chinh that bai"), SCR_W / 2, SCR_H / 2 - 10, 4);
+  tft.setTextColor(C_DIM, C_BG);
+  tft.drawString(tr("Using defaults. Check touch wiring/driver.", "Dung gia tri mac dinh. Kiem tra chan/driver."), SCR_W / 2, SCR_H / 2 + 20, 2);
+  delay(2500);
 }
 
 void drawButton(int x, int y, int w, int h, const String& label,
